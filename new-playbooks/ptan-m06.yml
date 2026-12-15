@@ -1,0 +1,62 @@
+---
+# Module 6 cache target. Own volume, so editing the rule does not break /ptan.
+# ./ptan-setup.sh m06
+-
+  name: Module 06 access-cache volume
+  hosts: localhost
+  gather_facts: false
+  collections:
+    - netapp.ontap
+  vars:
+    ontap_auth: &ontap_auth
+      hostname: 192.168.0.101
+      username: admin
+      password: Netapp1!
+      https: true
+      validate_certs: false
+      use_rest: always
+    svm_name: svm1
+    aggr: cluster1_01_SSD_1
+    vol_name: m6cache
+    policy_name: m6_policy
+  tasks:
+    - name: Create the cache-lab policy
+      netapp.ontap.na_ontap_export_policy:
+        <<: *ontap_auth
+        state: present
+        vserver: "{{ svm_name }}"
+        name: "{{ policy_name }}"
+
+    - name: Allow the lab subnet
+      netapp.ontap.na_ontap_export_policy_rule:
+        <<: *ontap_auth
+        state: present
+        vserver: "{{ svm_name }}"
+        name: "{{ policy_name }}"
+        rule_index: 1
+        client_match: 192.168.0.0/24
+        protocol: nfs
+        ro_rule: sys
+        rw_rule: sys
+        super_user_security: sys
+
+    - name: Create the cache-lab volume
+      netapp.ontap.na_ontap_volume:
+        <<: *ontap_auth
+        state: present
+        name: "{{ vol_name }}"
+        vserver: "{{ svm_name }}"
+        aggregate_name: "{{ aggr }}"
+        size: 1
+        size_unit: gb
+        policy: "{{ policy_name }}"
+        junction_path: "/{{ vol_name }}"
+        volume_security_style: unix
+        unix_permissions: "0755"
+
+    - name: Show the values the lab steps need
+      ansible.builtin.debug:
+        msg:
+          - "Mount: mount -t nfs 192.168.0.131:/m6cache /mnt/ptan-nfs-m6-a"
+          - "<policy> m6_policy  <rule-index> 1  <vol> m6cache"
+          - "Edit m6_policy only. Leave ptan_policy alone."

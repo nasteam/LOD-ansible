@@ -1,0 +1,75 @@
+---
+# Read-only checks for Module 4 on the 9.20.1 class image.
+# ./ptan-setup.sh m04
+-
+  name: Module 04 access check
+  hosts: localhost
+  gather_facts: false
+  collections:
+    - netapp.ontap
+  vars:
+    ontap_auth: &ontap_auth
+      hostname: 192.168.0.101
+      username: admin
+      password: Netapp1!
+      https: true
+      validate_certs: false
+      use_rest: always
+    svm_name: svm1
+    volume_name: ptan
+    client_ip: 192.168.0.61
+    denied_test_ip: 192.168.0.62
+  tasks:
+    - name: Show SVM NFS service state
+      netapp.ontap.na_ontap_rest_cli:
+        <<: *ontap_auth
+        command: vserver/nfs
+        verb: GET
+        params:
+          vserver: "{{ svm_name }}"
+      register: nfs_state
+
+    - name: Show export policy rules
+      netapp.ontap.na_ontap_rest_cli:
+        <<: *ontap_auth
+        command: vserver/export-policy/rule
+        verb: GET
+        params:
+          vserver: "{{ svm_name }}"
+      register: export_rules
+
+    - name: Predict access for RHEL1
+      netapp.ontap.na_ontap_rest_cli:
+        <<: *ontap_auth
+        command: vserver/export-policy/check-access
+        verb: GET
+        params:
+          vserver: "{{ svm_name }}"
+          volume: "{{ volume_name }}"
+          client-ip: "{{ client_ip }}"
+          authentication-method: sys
+          protocol: nfs3
+          access-type: read
+      register: check_access_allow
+
+    - name: Predict access for RHEL2
+      netapp.ontap.na_ontap_rest_cli:
+        <<: *ontap_auth
+        command: vserver/export-policy/check-access
+        verb: GET
+        params:
+          vserver: "{{ svm_name }}"
+          volume: "{{ volume_name }}"
+          client-ip: "{{ denied_test_ip }}"
+          authentication-method: sys
+          protocol: nfs3
+          access-type: read
+      register: check_access_deny
+
+    - name: Print the predictions
+      ansible.builtin.debug:
+        msg:
+          - "SVM NFS state: {{ nfs_state.msg | default(nfs_state) }}"
+          - "Export rules: {{ export_rules.msg | default(export_rules) }}"
+          - "RHEL1 192.168.0.61: {{ check_access_allow.msg | default(check_access_allow) }}"
+          - "RHEL2 192.168.0.62: {{ check_access_deny.msg | default(check_access_deny) }}"

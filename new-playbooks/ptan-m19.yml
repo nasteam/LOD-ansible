@@ -1,0 +1,55 @@
+---
+# Module 19 readiness on the 9.20.1 class image. Default run is read-only.
+# ./ptan-setup.sh m19
+-
+  name: Module 19 TLS readiness
+  hosts: localhost
+  gather_facts: false
+  collections:
+    - netapp.ontap
+  vars:
+    ontap_auth: &ontap_auth
+      hostname: 192.168.0.101
+      username: admin
+      password: Netapp1!
+      https: true
+      validate_certs: false
+      use_rest: always
+    svm_name: svm1
+  tasks:
+    - name: Collect cluster image state
+      netapp.ontap.na_ontap_rest_cli:
+        <<: *ontap_auth
+        command: cluster/image
+        verb: GET
+      register: cluster_image
+      tags: [readiness]
+
+    - name: Collect SVM certificate inventory
+      netapp.ontap.na_ontap_rest_cli:
+        <<: *ontap_auth
+        command: security/certificates
+        verb: GET
+        params:
+          svm.name: "{{ svm_name }}"
+      register: cert_inventory
+      tags: [readiness]
+
+    - name: Collect per-LIF TLS state
+      netapp.ontap.na_ontap_rest_cli:
+        <<: *ontap_auth
+        command: protocols/nfs/tls/interfaces
+        verb: GET
+        params:
+          svm.name: "{{ svm_name }}"
+      register: tls_interfaces
+      tags: [readiness]
+
+    - name: Show readiness
+      ansible.builtin.debug:
+        msg:
+          - "Cluster image: {{ cluster_image.msg | default(cluster_image) }}"
+          - "Certificates: {{ cert_inventory.msg | default(cert_inventory) }}"
+          - "TLS interfaces: {{ tls_interfaces.msg | default(tls_interfaces) }}"
+          - "RHEL1 is RHEL 8. A TLS mount is not ready on this client. Do not enable TLS on 192.168.0.131 during class."
+      tags: [readiness]

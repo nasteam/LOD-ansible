@@ -3,8 +3,22 @@
 # That image has no Ansible VM. Do not run it on the jumphost.
 #
 # ansible-playbook on this image is Python 3.12. The pip on PATH is Python 3.6.
-# Installing requests with bare pip does not fix the playbook.
+#
+#   ./ptan-setup.sh        baseline volume /ptan
+#   ./ptan-setup.sh m04    read-only access check
+#   ./ptan-setup.sh m05    create /m5data
+#   ./ptan-setup.sh m05 verify
+#   ./ptan-setup.sh m05 cleanup
+#   ./ptan-setup.sh m06    create /m6cache
+#   ./ptan-setup.sh m19    TLS readiness, read-only
 set -e
+MOD=${1:-ptan01}
+ACTION=${2:-}
+case "$MOD" in
+  ptan01|m04|m05|m06|m19) ;;
+  *) echo "Use: ptan01, m04, m05, m06, m19" >&2; exit 1 ;;
+esac
+
 if ! command -v ansible-playbook >/dev/null 2>&1; then
   if command -v dnf >/dev/null 2>&1; then
     dnf install -y ansible-core
@@ -14,7 +28,7 @@ if ! command -v ansible-playbook >/dev/null 2>&1; then
 fi
 
 SHEBANG=$(head -1 "$(command -v ansible-playbook)")
-PY=${SHEBANG#\#\!}
+PY=$(printf '%s\n' "$SHEBANG" | sed 's/^#!//')
 case "$PY" in
   *python*) ;;
   *) PY=/usr/bin/python3.12 ;;
@@ -32,6 +46,20 @@ fi
 "$PY" -c 'import requests; print("requests", requests.__file__)'
 
 ansible-galaxy collection install netapp.ontap
-curl -fsSL -o /tmp/ptan01.yml \
-  https://raw.githubusercontent.com/nasteam/LOD-ansible/main/new-playbooks/ptan01.yml
-ansible-playbook /tmp/ptan01.yml -e "ansible_python_interpreter=$PY"
+if [ "$MOD" = ptan01 ]; then
+  PLAY=ptan01.yml
+else
+  PLAY=ptan-$MOD.yml
+fi
+curl -fsSL -o "/tmp/$PLAY" \
+  "https://raw.githubusercontent.com/nasteam/LOD-ansible/main/new-playbooks/$PLAY"
+
+TAGS=""
+if [ "$MOD" = m05 ]; then
+  TAGS="--tags ${ACTION:-setup}"
+fi
+if [ "$MOD" = m19 ]; then
+  TAGS="--tags readiness"
+fi
+# shellcheck disable=SC2086
+ansible-playbook "/tmp/$PLAY" -e "ansible_python_interpreter=$PY" $TAGS

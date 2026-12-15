@@ -1,0 +1,165 @@
+---
+# Module 5 objects on the 9.20.1 class image. Does not change volume ptan.
+# ./ptan-setup.sh m05          creates /m5data
+# ./ptan-setup.sh m05 verify   check-access
+# ./ptan-setup.sh m05 cleanup  removes the qtree only
+-
+  name: Module 05 export policy
+  hosts: localhost
+  gather_facts: false
+  collections:
+    - netapp.ontap
+  vars:
+    ontap_auth: &ontap_auth
+      hostname: 192.168.0.101
+      username: admin
+      password: Netapp1!
+      https: true
+      validate_certs: false
+      use_rest: always
+    svm_name: svm1
+    aggr: cluster1_01_SSD_1
+    lab_volume: m5data
+    policy_name: m5_volume_policy
+    qtree_name: qt_override
+    qtree_policy_name: m5_qtree_policy
+    allowed_client_ip: 192.168.0.61
+    denied_client_ip: 192.168.0.62
+  tasks:
+    - name: Create the module policy
+      netapp.ontap.na_ontap_export_policy:
+        <<: *ontap_auth
+        state: present
+        vserver: "{{ svm_name }}"
+        name: "{{ policy_name }}"
+      tags: [setup]
+
+    - name: Allow RHEL1 read-write
+      netapp.ontap.na_ontap_export_policy_rule:
+        <<: *ontap_auth
+        state: present
+        vserver: "{{ svm_name }}"
+        name: "{{ policy_name }}"
+        rule_index: 10
+        client_match: "{{ allowed_client_ip }}"
+        protocol: nfs
+        ro_rule: sys
+        rw_rule: sys
+        super_user_security: none
+      tags: [setup]
+
+    - name: Allow RHEL2 read only
+      netapp.ontap.na_ontap_export_policy_rule:
+        <<: *ontap_auth
+        state: present
+        vserver: "{{ svm_name }}"
+        name: "{{ policy_name }}"
+        rule_index: 20
+        client_match: "{{ denied_client_ip }}"
+        protocol: nfs
+        ro_rule: sys
+        rw_rule: never
+        super_user_security: none
+      tags: [setup]
+
+    - name: Create the module volume
+      netapp.ontap.na_ontap_volume:
+        <<: *ontap_auth
+        state: present
+        name: "{{ lab_volume }}"
+        vserver: "{{ svm_name }}"
+        aggregate_name: "{{ aggr }}"
+        size: 1
+        size_unit: gb
+        policy: "{{ policy_name }}"
+        junction_path: "/{{ lab_volume }}"
+        volume_security_style: unix
+        unix_permissions: "0755"
+      tags: [setup]
+
+    - name: Create the qtree policy
+      netapp.ontap.na_ontap_export_policy:
+        <<: *ontap_auth
+        state: present
+        vserver: "{{ svm_name }}"
+        name: "{{ qtree_policy_name }}"
+      tags: [setup]
+
+    - name: Deny everyone on the qtree policy
+      netapp.ontap.na_ontap_export_policy_rule:
+        <<: *ontap_auth
+        state: present
+        vserver: "{{ svm_name }}"
+        name: "{{ qtree_policy_name }}"
+        rule_index: 1
+        client_match: 0.0.0.0/0
+        protocol: nfs
+        ro_rule: never
+        rw_rule: never
+        super_user_security: none
+      tags: [setup]
+
+    - name: Create the qtree
+      netapp.ontap.na_ontap_qtree:
+        <<: *ontap_auth
+        state: present
+        vserver: "{{ svm_name }}"
+        flexvol_name: "{{ lab_volume }}"
+        name: "{{ qtree_name }}"
+        export_policy: "{{ qtree_policy_name }}"
+      tags: [setup]
+
+    - name: Show the mount lines
+      ansible.builtin.debug:
+        msg:
+          - "RHEL1: mount -t nfs 192.168.0.131:/m5data /mnt/ptan-nfs-m5-allow"
+          - "RHEL2: mount -t nfs 192.168.0.131:/m5data /mnt/ptan-nfs-m5-deny"
+          - "Qtree path is /m5data/qt_override and its policy denies everyone."
+      tags: [setup]
+
+    - name: Predict volume access for RHEL1
+      netapp.ontap.na_ontap_rest_cli:
+        <<: *ontap_auth
+        command: vserver/export-policy/check-access
+        verb: GET
+        params:
+          vserver: "{{ svm_name }}"
+          volume: "{{ lab_volume }}"
+          client-ip: "{{ allowed_client_ip }}"
+          authentication-method: sys
+          protocol: nfs3
+          access-type: read
+      register: access_volume
+      tags: [verify]
+
+    - name: Predict qtree access for RHEL1
+      netapp.ontap.na_ontap_rest_cli:
+        <<: *ontap_auth
+        command: vserver/export-policy/check-access
+        verb: GET
+        params:
+          vserver: "{{ svm_name }}"
+          volume: "{{ lab_volume }}"
+          qtree: "{{ qtree_name }}"
+          client-ip: "{{ allowed_client_ip }}"
+          authentication-method: sys
+          protocol: nfs3
+          access-type: read
+      register: access_qtree
+      tags: [verify]
+
+    - name: Print the access comparison
+      ansible.builtin.debug:
+        msg:
+          - "Volume: {{ access_volume.msg | default(access_volume) }}"
+          - "Qtree: {{ access_qtree.msg | default(access_qtree) }}"
+      tags: [verify]
+
+    - name: Remove the qtree
+      netapp.ontap.na_ontap_qtree:
+        <<: *ontap_auth
+        state: absent
+        vserver: "{{ svm_name }}"
+        flexvol_name: "{{ lab_volume }}"
+        name: "{{ qtree_name }}"
+      tags: [cleanup]
