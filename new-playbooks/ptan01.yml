@@ -1,18 +1,20 @@
 ---
-# PTAN baseline for the NAS Lab on Demand image (node 126, ONTAP 9.10.1).
-# Same host and credential pattern as nfs09.yml.
-# Creates a working export. Does not edit the default policy and does not inject a fault.
+# PTAN baseline for Early Adopter Unified ONTAP 9.20.1 (LOD node 1791, LD01482).
+# Run from RHEL1. There is no Ansible VM in this image.
+# Lab guide: https://labondemand.netapp.com/sites/default/files/labguides/1791/1/html/index.html
+# Creates a working export on svm1. Does not edit the default policy.
 -
   name: PTAN NFS baseline
   hosts: localhost
+  gather_facts: false
   collections:
     - netapp.ontap
   vars:
     hostname: 192.168.0.101
     username: admin
     password: Netapp1!
-    vserver: svm1_cluster1
-    aggr: aggr1
+    vserver: svm1
+    aggr: cluster1_01_SSD_1
     vol_name: ptan
     data_lif: 192.168.0.131
   tasks:
@@ -26,6 +28,7 @@
       password: "{{ password }}"
       https: true
       validate_certs: false
+      use_rest: always
   - name: Allow the lab subnet
     na_ontap_export_policy_rule:
       state: present
@@ -44,6 +47,7 @@
       password: "{{ password }}"
       https: true
       validate_certs: false
+      use_rest: always
   - name: Create the PTAN volume
     na_ontap_volume:
       state: present
@@ -61,6 +65,7 @@
       password: "{{ password }}"
       https: true
       validate_certs: false
+      use_rest: always
   - name: Enable NFSv3, NFSv4.0, and NFSv4.1
     na_ontap_nfs:
       state: present
@@ -70,19 +75,19 @@
       nfsv41: enabled
       nfsv41_pnfs: disabled
       nfsv4_id_domain: localdomain
-      use_rest: never
       hostname: "{{ hostname }}"
       username: "{{ username }}"
       password: "{{ password }}"
       https: true
       validate_certs: false
+      use_rest: always
   - name: Show the mount line
     ansible.builtin.debug:
-      msg: "On centos01 run: mount -t nfs {{ data_lif }}:/{{ vol_name }} /mnt/ptan-nfs"
+      msg: "On RHEL1 run: mount -t nfs {{ data_lif }}:/{{ vol_name }} /mnt/ptan-nfs"
 
 -
   name: Prepare the Linux client
-  hosts: centos01.demo.netapp.com
+  hosts: localhost
   gather_facts: false
   tasks:
   - name: Create the mount point
