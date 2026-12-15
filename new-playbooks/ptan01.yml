@@ -1,0 +1,94 @@
+---
+# PTAN baseline for the NAS Lab on Demand image (node 126, ONTAP 9.10.1).
+# Same host and credential pattern as nfs09.yml.
+# Creates a working export. Does not edit the default policy and does not inject a fault.
+-
+  name: PTAN NFS baseline
+  hosts: localhost
+  collections:
+    - netapp.ontap
+  vars:
+    hostname: 192.168.0.101
+    username: admin
+    password: Netapp1!
+    vserver: svm1_cluster1
+    aggr: aggr1
+    vol_name: ptan
+    data_lif: 192.168.0.131
+  tasks:
+  - name: Export policy for the PTAN volume
+    na_ontap_export_policy:
+      state: present
+      name: ptan_policy
+      vserver: "{{ vserver }}"
+      hostname: "{{ hostname }}"
+      username: "{{ username }}"
+      password: "{{ password }}"
+      https: true
+      validate_certs: false
+  - name: Allow the lab subnet
+    na_ontap_export_policy_rule:
+      state: present
+      name: ptan_policy
+      vserver: "{{ vserver }}"
+      rule_index: 1
+      client_match: 192.168.0.0/24
+      ro_rule: sys
+      rw_rule: sys
+      protocol: nfs
+      super_user_security: sys
+      anonymous_user_id: 65534
+      allow_suid: false
+      hostname: "{{ hostname }}"
+      username: "{{ username }}"
+      password: "{{ password }}"
+      https: true
+      validate_certs: false
+  - name: Create the PTAN volume
+    na_ontap_volume:
+      state: present
+      name: "{{ vol_name }}"
+      vserver: "{{ vserver }}"
+      aggregate_name: "{{ aggr }}"
+      size: 1
+      size_unit: gb
+      policy: ptan_policy
+      junction_path: "/{{ vol_name }}"
+      volume_security_style: unix
+      unix_permissions: "0755"
+      hostname: "{{ hostname }}"
+      username: "{{ username }}"
+      password: "{{ password }}"
+      https: true
+      validate_certs: false
+  - name: Enable NFSv3, NFSv4.0, and NFSv4.1
+    na_ontap_nfs:
+      state: present
+      vserver: "{{ vserver }}"
+      nfsv3: enabled
+      nfsv4: enabled
+      nfsv41: enabled
+      nfsv41_pnfs: disabled
+      nfsv4_id_domain: localdomain
+      use_rest: never
+      hostname: "{{ hostname }}"
+      username: "{{ username }}"
+      password: "{{ password }}"
+      https: true
+      validate_certs: false
+  - name: Show the mount line
+    ansible.builtin.debug:
+      msg: "On centos01 run: mount -t nfs {{ data_lif }}:/{{ vol_name }} /mnt/ptan-nfs"
+
+-
+  name: Prepare the Linux client
+  hosts: centos01.demo.netapp.com
+  gather_facts: false
+  tasks:
+  - name: Create the mount point
+    ansible.builtin.file:
+      path: /mnt/ptan-nfs
+      owner: root
+      group: root
+      mode: "0755"
+      state: directory
